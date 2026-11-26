@@ -428,7 +428,7 @@ function viewAjuda(){
     <li><b>Sortear times</b>: informe em quantos times dividir. Use <b>Sortear de novo</b> se quiser outra divisão ou <b>Cancelar sorteio</b> para reabrir as presenças.</li>
     <li><b>Finalizar pelada</b> encerra a pelada e abre a votação de notas de 24 horas.</li>
     <li>Ao <b>criar a pelada</b> você pode marcar os jogadores que já estão confirmados. Eles entram dentro; quem confirmar depois segue a fila e vai para a espera quando as vagas acabarem.</li>
-    <li>Na lista de Dentro, o botão <b>⏳ Espera</b> manda o jogador para o fim da lista de espera (se sobrar vaga, ele volta sozinho). Para recolocá-lo dentro, use <b>Presenças (editar)</b>.</li>
+    <li>Na lista de Dentro, o botão <b>⏳ Espera</b> manda o jogador para a lista de espera como <b>punição</b> (por exemplo, quem confirmou e não foi). Ele fica no fim da espera e não sobe sozinho. Ao <b>sortear os times</b>, ele entra nos confirmados, na sequência, se ainda houver vaga. Para recolocá-lo dentro antes, use <b>Presenças (editar)</b>.</li>
     <li><b>Visitantes</b>: no bloco Visitantes informe idade, posição, nota e velocidade. Eles se chamam Visitante 1, Visitante 2... , entram direto como dentro e valem só para aquela pelada.</li>
     <li>Altere notas antes de sortear: o sorteio usa as notas do momento.</li></ul>`);
     h+=D('Apurar a votação',`<ul><li>No bloco <b>Apuração</b> você vê quantos jogadores votaram e quem ainda não votou. Dá para <b>encerrar a votação</b> antes das 24h.</li>
@@ -512,15 +512,17 @@ const curPel=()=>PL.find(p=>p.id===curP);
 const PRAZO=24*3600e3;
 const deadline=p=>(p.createdAt||0)+PRAZO;
 const fms=ms=>{const d=new Date(ms),z=n=>String(n).padStart(2,'0');return `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`};
-function lists(p,now=Date.now()){
+// inc=true (usado no sorteio): quem foi mandado para a espera pelo admin entra, na sequência, nas vagas que sobrarem.
+function lists(p,now=Date.now(),inc=false){
   const us=Object.values(U),it=u=>RS[u.id]&&RS[u.id].intent,ts=u=>RS[u.id].ts||0,dl=deadline(p),win=now<dl;
   const dentroI=us.filter(u=>it(u)==='dentro');
+  const pun=dentroI.filter(u=>RS[u.id].espera);   // mandados para a espera pelo admin
   const prio=dentroI.filter(u=>(u.mensalista||RS[u.id].pre)&&!RS[u.id].espera&&ts(u)<=dl).sort((a,b)=>ts(a)-ts(b));   // mensalistas que responderam no prazo
-  const rest=dentroI.filter(u=>!prio.includes(u)).sort((a,b)=>(RS[a.id].espera?1:0)-(RS[b.id].espera?1:0)||ts(a)-ts(b));          // demais, por ordem de chegada
+  const rest=dentroI.filter(u=>!prio.includes(u)&&(inc||!RS[u.id].espera)).sort((a,b)=>(RS[a.id].espera?1:0)-(RS[b.id].espera?1:0)||ts(a)-ts(b));          // demais, por ordem de chegada
   const pend=win?us.filter(u=>u.mensalista&&!RS[u.id]).length:0;                      // vagas ainda reservadas a mensalistas
   const vis=(p.visitantes||[]).map(v=>({...v,visitante:true}));
   const pr=[...vis,...prio],slots=Math.max(0,p.max-pr.length-pend);
-  return{dentro:[...pr.slice(0,p.max),...rest.slice(0,slots)],espera:[...pr.slice(p.max),...rest.slice(slots)],
+  return{dentro:[...pr.slice(0,p.max),...rest.slice(0,slots)],espera:[...pr.slice(p.max),...rest.slice(slots),...(inc?[]:pun.sort((a,b)=>ts(a)-ts(b)))],
     fora:us.filter(u=>it(u)==='fora'),sem:us.filter(u=>!RS[u.id]),win,dl};
 }
 function nameRow(u,extra=''){return `<div class="pl" ${FR('pel',u.nome)} style="padding:4px 0;border-top:1px solid #8883">${avatar(u,28)}<div class="i">${esc(u.nome)}${u.mensalista?' <span class="tag b">M</span>':''}${u.visitante?' <span class="tag o">Visitante</span>':''}</div><span class="tag gr">${POSN[u.pos]||''}</span>${extra}</div>`}
@@ -543,7 +545,7 @@ function viewPelada(){
   if(p.status!=='aberta'&&p.times) h+=viewTimes(p);
   else{
     h+=`<div class="card"><h3>✅ Dentro (${L.dentro.length})</h3>${L.dentro.slice().sort(byNome).map(u=>nameRow(u,isAdm()&&open&&!u.visitante?`<button class="s" onclick="toEspera('${u.id}')">⏳ Espera</button>`:'')).join('')||'<span class="m">Ninguém</span>'}</div>`;
-    if(L.espera.length)h+=`<div class="card"><h3>⏳ Lista de espera (${L.espera.length})</h3>${L.espera.map((u,i)=>nameRow(u,`<small>${i+1}º</small>`)).join('')}</div>`;
+    if(L.espera.length)h+=`<div class="card"><h3>⏳ Lista de espera (${L.espera.length})</h3>${L.espera.map((u,i)=>nameRow(u,`${isAdm()&&RS[u.id]&&RS[u.id].espera?'<span class="tag r">punição</span>':''}<small>${i+1}º</small>`)).join('')}</div>`;
     h+=`<div class="card"><h3><span class="xb">✕</span> Fora (${L.fora.length})</h3>${L.fora.slice().sort(byNome).map(u=>nameRow(u)).join('')||'<span class="m">Ninguém</span>'}</div>`;
     h+=`<div class="card"><h3>Sem resposta (${L.sem.length})</h3>${L.sem.slice().sort(byNome).map(u=>nameRow(u)).join('')||'<span class="m">Todos responderam</span>'}</div>`;
   }
@@ -639,7 +641,7 @@ function viewAdminP(p,L){
   let h=`<div class="card"><h3>🔧 Administrar</h3>
   <label>Local da pelada</label><input id="l_loc" value="${esc(p.local||'')}" placeholder="Link do Waze/Google Maps ou endereço" autocomplete="off">
   <button class="s" style="width:100%;margin-bottom:10px" onclick="saveLocal()">Salvar local</button>`;
-  if(p.status==='aberta') h+=`<button class="p" onclick="askTeams()">🎲 Sortear times (${L.dentro.length} dentro)</button>`;
+  if(p.status==='aberta') h+=`<button class="p" onclick="askTeams()">🎲 Sortear times (${lists(p,Date.now(),true).dentro.length} jogadores)</button>`;
   if(p.status==='sorteada') h+=`<button class="p" onclick="askTeams()">🔀 Sortear de novo</button>
     <button class="p" onclick="setStatus('finalizada')">🏁 Finalizar pelada</button>
     <button class="s" style="width:100%;margin-top:8px" onclick="setStatus('aberta',true)">Cancelar sorteio (reabrir)</button>`;
@@ -676,7 +678,7 @@ async function delVis(id){
   try{await FB.F.updateDoc(FB.F.doc(FB.db,'peladas',curP),{visitantes:(p.visitantes||[]).filter(v=>v.id!==id)});await FB.F.deleteDoc(FB.F.doc(FB.db,'peladas',curP,'vnotas',id))}catch(e){alert(errMsg(e))}
 }
 function askTeams(){
-  const p=curPel(),n=lists(p).dentro.length;
+  const p=curPel(),n=lists(p,Date.now(),true).dentro.length;
   if(n<2)return alert('É preciso pelo menos 2 jogadores dentro.');
   const d=document.createElement('div');d.className='modal';
   d.innerHTML=`<div class="card"><h3>Dividir ${n} jogadores</h3><label>Em quantos times?</label>
@@ -689,7 +691,7 @@ function askTeams(){
     d.remove();await sortear(k)};
 }
 async function sortear(k){
-  const p=curPel(),pl=lists(p).dentro.map(u=>({id:u.id,nome:u.nome,pos:u.pos,idade:ageOf(u),nota:rate(u.id).nota||5,vel:rate(u.id).vel||5}));
+  const p=curPel(),pl=lists(p,Date.now(),true).dentro.map(u=>({id:u.id,nome:u.nome,pos:u.pos,idade:ageOf(u),nota:rate(u.id).nota||5,vel:rate(u.id).vel||5}));
   const teams=Balance.balance(pl,k);
   const times=teams.map(t=>({jogadores:t.map(x=>({id:x.id,nome:x.nome,pos:x.pos}))}));
   try{await FB.F.updateDoc(FB.F.doc(FB.db,'peladas',curP),{status:'sorteada',times,sorteadoEm:Date.now()})}catch(e){alert(errMsg(e))}
