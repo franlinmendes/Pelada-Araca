@@ -395,6 +395,17 @@ function viewAjuda(){
   <li><b>Esqueci a senha:</b> digite o e-mail na tela de login e toque em "Esqueci minha senha".</li>
   <li>Um administrador também pode cadastrar você. Nesse caso a entrada já é aprovada e ele passa a senha inicial.</li>
   <li>Em qualquer lista, <b>toque na foto</b> de um jogador para ampliá-la. As listas de nomes ficam em ordem alfabética e têm um campo de busca.</li></ul>`,true);
+  h+=D('Quem pode fazer o quê',`<p><b>👤 Jogador</b></p><ul>
+  <li>Confirmar ou desistir da presença nas peladas abertas e ver as listas (dentro, espera, fora e sem resposta).</li>
+  <li>Copiar a lista de confirmados, ler as Regras da pelada e ver os times sorteados (sem notas).</li>
+  <li>Votar nas notas dos outros jogadores depois de uma pelada em que jogou.</li>
+  <li>Editar o próprio perfil (foto, nome, nascimento e posição) e relatar problemas.</li></ul>
+  <p><b>🔧 Administrador</b>: tudo o que o jogador faz e também:</p><ul>
+  <li>Aprovar ou negar novos cadastros, cadastrar e editar jogadores (nota, velocidade, mensalista, admin).</li>
+  <li>Criar, editar e excluir peladas, já marcando quem está confirmado, e adicionar visitantes.</li>
+  <li>Mudar a presença de qualquer jogador e mandar alguém para a espera como punição.</li>
+  <li>Sortear os times, finalizar a pelada e apurar a votação (aceitar ou negar notas).</li>
+  <li>Ver as notas e as médias, editar as Regras da pelada, mandar avisos ao grupo e ler os relatos de problemas.</li></ul>`);
   h+=D('Instalar no celular',`<ul><li><b>Android (Chrome):</b> menu ⋮ → "Instalar app".</li><li><b>iPhone (Safari):</b> botão Compartilhar → "Adicionar à Tela de Início".</li></ul>
   <p>No iPhone, o link de login por e-mail abre no Safari e não no app instalado. Para entrar no app instalado, prefira e-mail e senha.</p>`);
   h+=D('Meu perfil',`<p>Na aba <b>Perfil</b> você troca a foto e altera nome, data de nascimento e posição (goleiro, zagueiro, meia ou atacante). Nota, velocidade e a condição de mensalista só os administradores podem ver e alterar.</p>`);
@@ -407,15 +418,19 @@ function viewAjuda(){
   <li>Se há mais mensalistas que vagas, os não mensalistas ficam na espera até algum mensalista dizer que está fora.</li>
   <li>Se há menos mensalistas que vagas, os não mensalistas entram direto nas vagas que sobram.</li>
   <li><b>Depois das 24 horas</b> a reserva acaba: as vagas livres são de quem confirmar primeiro, mensalista ou não. Quem confirmou dentro do prazo mantém a vaga.</li>`:''}
-  <li>Na lista de espera vale a ordem em que a pessoa confirmou.</li></ul>`);
+  <li>Na lista de espera vale a ordem em que a pessoa confirmou.</li>
+  <li>Ao criar a pelada, o administrador pode já deixar alguns jogadores <b>confirmados</b>. Eles ocupam vagas como quem confirmou primeiro.</li>
+  <li><b>Visitantes</b> (convidados sem cadastro, adicionados pelo administrador) também ocupam vagas.</li>
+  <li><b>Punição:</b> quem confirmou e não foi pode ser mandado pelo administrador para o <b>fim da lista de espera</b>. Nesse caso a pessoa não sobe sozinha, e mudar a própria resposta não tira a punição. Na hora do sorteio, ela entra nos times se ainda sobrar vaga.</li></ul>`);
   h+=D('Copiar a lista de confirmados',`<p>Na tela da pelada, o botão <b>Copiar lista de confirmados</b> copia os nomes de quem está dentro, em ordem alfabética, para você colar onde precisar (por exemplo, para liberar a entrada).</p>`);
-  h+=D('Regras da pelada',`<p>No menu, <b>Regras da pelada</b> mostra o texto de regras do grupo.${isAdm()?' Como administrador, você pode editar esse texto ali mesmo.':''}</p>`);
+  h+=D('Regras da pelada',`<p>No menu, <b>Regras da pelada</b> mostra o texto de regras do grupo.${isAdm()?' Como administrador, você pode editar esse texto ali mesmo, tocar em Salvar regras para valer para todos e usar Restaurar texto inicial para voltar ao texto original.':''}</p>`);
+  h+=D('Relatar Problemas',`<p>No menu, <b>Relatar Problemas</b> abre um campo para você descrever o que deu errado: em que tela estava, o que tentou fazer e o que apareceu. Os administradores recebem o relato.</p>`);
   h+=D('Votação de notas',`<ul>
   <li>Quando o administrador <b>finaliza</b> a pelada, abre uma votação de <b>24 horas</b> só para quem jogou.</li>
   <li>Você dá uma nota <b>inteira de 1 a 10</b> para cada um dos outros jogadores. Não é possível votar em si mesmo.</li>
   <li>Os votos são <b>anônimos</b>. Você pode alterar os seus até o fim do prazo.</li>
   <li>Depois do prazo, os administradores veem a média de cada jogador, arredondada. Se ela for diferente da nota atual, qualquer administrador pode <b>aceitar ou negar</b> a mudança.</li></ul>`);
-  h+=D('Como os times são sorteados',`<p>O sorteio equilibra os times por <b>nota</b> (médias bem parecidas), <b>resistência</b>, <b>posição</b> (cada time recebe goleiros, zagueiros, meias e atacantes de forma parecida) e, com menos peso, a <b>idade</b>. Os times ficam com o mesmo número de jogadores (diferença de no máximo 1). A tela mostra os jogadores de cada time com a posição. Notas e médias só aparecem para os administradores.</p>`);
+  h+=D('Como os times são sorteados',`<p>O sorteio equilibra os times por <b>nota</b> (médias bem parecidas), <b>resistência</b>, <b>posição</b> (zagueiros, meias e atacantes divididos de forma parecida; goleiro não é obrigatório, mas quando há goleiros eles são espalhados, com no máximo 1 de diferença entre os times) e, com menos peso, a <b>idade</b>. Os times ficam com o mesmo número de jogadores (diferença de no máximo 1). A tela mostra os jogadores de cada time com a posição. Notas e médias só aparecem para os administradores.</p>`);
   if(isAdm()){
     h+=`<h3 style="margin:14px 4px 10px">🔧 Para administradores</h3>`;
     h+=D('Criar uma pelada',`<ol><li>Aba <b>Peladas</b> → <b>+ Nova pelada</b>.</li><li>Informe título, data (dd/mm/aaaa), hora (24h, hh:mm), o número máximo de jogadores e, se quiser, o <b>local</b>: cole o link do Waze ou do Google Maps (ou o texto que o app compartilha) ou digite o endereço. Dá para alterar depois no bloco Administrar.</li><li>Toque em <b>Avisar contatos</b> dentro da pelada para mandar o convite ao grupo do WhatsApp.</li></ol>
@@ -429,9 +444,10 @@ function viewAjuda(){
     <li><b>Sortear times</b>: informe em quantos times dividir. Use <b>Sortear de novo</b> se quiser outra divisão ou <b>Cancelar sorteio</b> para reabrir as presenças.</li>
     <li><b>Finalizar pelada</b> encerra a pelada e abre a votação de notas de 24 horas.</li>
     <li>Ao <b>criar a pelada</b> você pode marcar os jogadores que já estão confirmados. Eles entram dentro; quem confirmar depois segue a fila e vai para a espera quando as vagas acabarem.</li>
-    <li>Na lista de Dentro, o botão <b>⏳ Espera</b> manda o jogador para a lista de espera como <b>punição</b> (por exemplo, quem confirmou e não foi). Ele fica no fim da espera e não sobe sozinho. Ao <b>sortear os times</b>, ele entra nos confirmados, na sequência, se ainda houver vaga. Para recolocá-lo dentro antes, use <b>Presenças (editar)</b>.</li>
+    <li>Na lista de Dentro, o botão <b>⏳ Espera</b> manda o jogador para a lista de espera como <b>punição</b> (por exemplo, quem confirmou e não foi). Ele fica no fim da espera, não sobe sozinho e <b>não consegue tirar a punição</b> mudando a própria resposta. Ao <b>sortear os times</b>, ele entra nos confirmados, na sequência, se ainda houver vaga; com a pelada cheia, fica de fora. Só aparece para você a etiqueta <b>punição</b>. Para recolocá-lo dentro antes do sorteio, use <b>Presenças (editar)</b> → Dentro.</li>
     <li><b>Visitantes</b>: no bloco Visitantes informe idade, posição, nota e velocidade. Eles se chamam Visitante 1, Visitante 2... , entram direto como dentro e valem só para aquela pelada.</li>
-    <li>Altere notas antes de sortear: o sorteio usa as notas do momento.</li></ul>`);
+    <li>Altere notas antes de sortear: o sorteio usa as notas do momento.</li>
+    <li>Os botões ⏳ Espera e o bloco Visitantes só aparecem com a pelada aberta (antes do sorteio).</li></ul>`);
     h+=D('Apurar a votação',`<ul><li>No bloco <b>Apuração</b> você vê quantos jogadores votaram e quem ainda não votou. Dá para <b>encerrar a votação</b> antes das 24h.</li>
     <li>Depois do prazo, aparecem as propostas: nota atual → nota sugerida pela média arredondada, com a média e o número de votos.</li>
     <li><b>Aceitar</b> atualiza a nota oficial. <b>Negar</b> mantém a nota. Qualquer administrador pode decidir, e a decisão fica registrada.</li></ul>`);
