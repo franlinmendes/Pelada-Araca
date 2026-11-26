@@ -12,10 +12,10 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admin == true;
     }
 
-    // Acesso: usuário novo fica 'pendente' até um admin aprovar. Sem campo 'status' = aprovado (contas antigas).
+    // Acesso: usuário novo fica 'pendente' até um admin aprovar. Sem campo 'status' = não aprovado.
     function aprovado() {
       return signed() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'aprovado') == 'aprovado';
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'pendente') == 'aprovado';
     }
 
     // Perfis. Usuário comum só altera nome, idade e posição; admin altera tudo.

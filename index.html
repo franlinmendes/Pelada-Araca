@@ -140,7 +140,7 @@ function onUser(u){
   if(u) startSubs();
   render();
 }
-const aprovado=u=>!!u&&(u.status===undefined||u.status==='aprovado');
+const aprovado=u=>!!u&&u.status==='aprovado';
 function startSubs(){
   const {F,db}=FB;
   unsubs.push(F.onSnapshot(F.doc(db,'users',USER.uid),s=>{
@@ -154,7 +154,7 @@ function startMain(){
   const {F,db}=FB;
   mainUnsubs.push(F.onSnapshot(F.collection(db,'users'),s=>{
     U={};UP=[];UI=[];
-    s.forEach(d=>{const u={id:d.id,...d.data()};if(u.status==='pendente')UP.push(u);else if(u.status==='inativo')UI.push(u);else U[d.id]=u});
+    s.forEach(d=>{const u={id:d.id,...d.data()};if(u.status==='inativo')UI.push(u);else if(u.status==='aprovado')U[d.id]=u;else UP.push(u)});
     if(ME&&ME.admin&&!subAdmin){subAdmin=true;subscribeAdmin()}
     softRender();
   },e=>console.warn(e)));
@@ -195,7 +195,7 @@ function render(){
   }
   if(!aprovado(ME)){
     nav.style.display='none';$('#mb').style.display='none';
-    a.innerHTML=ME.status==='pendente'?`<div class="card"><h3>⏳ Aguardando aprovação</h3><p class="m">Seu cadastro foi recebido. Assim que um administrador aprovar a sua entrada no grupo, você poderá ver as peladas. Volte mais tarde.</p>
+    a.innerHTML=ME.status!=='inativo'?`<div class="card"><h3>⏳ Aguardando aprovação</h3><p class="m">Seu cadastro foi recebido. Assim que um administrador aprovar a sua entrada no grupo, você poderá ver as peladas. Volte mais tarde.</p>
     <button class="s" style="width:100%" onclick="FB.AU.signOut(FB.auth)">Sair</button></div>`
     :`<div class="card"><h3>Acesso indisponível</h3><p class="m">Sua conta não está ativa neste grupo.</p><button class="s" style="width:100%" onclick="FB.AU.signOut(FB.auth)">Sair</button></div>`;
     return;
