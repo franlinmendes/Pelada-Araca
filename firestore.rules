@@ -49,6 +49,12 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
+    // Regras da pelada (texto): todos aprovados leem, só admin edita.
+    match /regras/{doc} {
+      allow read: if aprovado();
+      allow write: if isAdmin();
+    }
+
     // Contatos para notificação: só admin.
     match /config/{doc} {
       allow read, write: if isAdmin();

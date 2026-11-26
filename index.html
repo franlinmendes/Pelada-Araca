@@ -117,7 +117,7 @@ const localHtml=v=>!v?'':`<div class="m" style="margin-top:6px">📍 ${/^https?:
 const fdate=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s||'');return m?`${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`:''};
 
 let PRB=[], sentOk=false;
-let VN={}, FB={}, USER=undefined, ME=null, U={}, UP=[], UI=[], mainUnsubs=[], R={}, PL=[], RS={}, VT={}, DC={}, VD={}, CT=[], GRP='';
+let REG='', VN={}, FB={}, USER=undefined, ME=null, U={}, UP=[], UI=[], mainUnsubs=[], R={}, PL=[], RS={}, VT={}, DC={}, VD={}, CT=[], GRP='';
 let tab='peladas', curP=null, editU=null, showNew=false, mode='login', registering=false, usersLoaded=false;
 let unsubs=[], rsUnsub=null, subAdmin=false;
 const isAdm=()=>!!(ME&&ME.admin);
@@ -146,7 +146,7 @@ function startSubs(){
   unsubs.push(F.onSnapshot(F.doc(db,'users',USER.uid),s=>{
     ME=s.exists()?{id:s.id,...s.data()}:null;usersLoaded=true;
     if(aprovado(ME)){if(!mainUnsubs.length)startMain()}
-    else if(mainUnsubs.length){stopMain();U={};UP=[];UI=[];PL=[];curP=null}
+    else if(mainUnsubs.length){stopMain();U={};UP=[];UI=[];PL=[];REG='';curP=null}
     render();
   },e=>console.warn(e)));
 }
@@ -158,6 +158,7 @@ function startMain(){
     if(ME&&ME.admin&&!subAdmin){subAdmin=true;subscribeAdmin()}
     softRender();
   },e=>console.warn(e)));
+  mainUnsubs.push(F.onSnapshot(F.doc(db,'regras','geral'),s=>{REG=(s.data()||{}).texto||'';softRender()},e=>console.warn(e)));
   mainUnsubs.push(F.onSnapshot(F.collection(db,'peladas'),s=>{
     PL=[];s.forEach(d=>PL.push({id:d.id,...d.data()}));
     PL.sort((a,b)=>(b.data||'').localeCompare(a.data||''));softRender();
@@ -201,13 +202,14 @@ function render(){
   }
   const tabs=[['peladas','⚽','Peladas']];
   if(ME.admin)tabs.push(['jog','👥','Jogadores'+(UP.length?' ('+UP.length+')':'')],['cfg','📲','Avisos'],['prob','📥','Problemas'+(PRB.filter(x=>x.status!=='resolvido').length?' ('+PRB.filter(x=>x.status!=='resolvido').length+')':'')]);
+  tabs.push(['regras','📜','Regras da pelada']);
   tabs.push(['perfil','👤','Perfil'],['ajuda','❓','Ajuda'],['rep','🐞','Relatar Problemas']);
   nav.style.display='flex';$('#mb').style.display='';
   nav.innerHTML=`<div class="dh">${avatar(ME,44)}<div><b style="width:auto;text-align:left">${esc(ME.nome)}</b><small>${ME.admin?'Administrador':ME.mensalista?'Mensalista':'Jogador'}</small></div></div>`+
     tabs.map(t=>`<button class="${tab===t[0]?'on':''}" onclick="setTab('${t[0]}')"><b>${t[1]}</b>${t[2]}</button>`).join('')+
     `<button class="out" onclick="toggleMenu(false);FB.AU.signOut(FB.auth)"><b>🚪</b>Sair</button>`;
   if((tab==='jog'||tab==='cfg'||tab==='prob')&&!ME.admin)tab='peladas';
-  a.innerHTML=tab==='peladas'?(curP?viewPelada():viewPeladas()):tab==='jog'?viewJog():tab==='cfg'?viewCfg():tab==='ajuda'?viewAjuda():tab==='rep'?viewReport():tab==='prob'?viewProblemas():viewPerfil();
+  a.innerHTML=tab==='peladas'?(curP?viewPelada():viewPeladas()):tab==='jog'?viewJog():tab==='cfg'?viewCfg():tab==='ajuda'?viewAjuda():tab==='rep'?viewReport():tab==='regras'?viewRegras():tab==='prob'?viewProblemas():viewPerfil();
   applyFilters();
 }
 function toggleMenu(v){const o=v===undefined?!$('#nav').classList.contains('open'):v;$('#nav').classList.toggle('open',o);$('#ov').classList.toggle('open',o)}
@@ -292,6 +294,17 @@ async function doComplete(){
   try{await FB.F.setDoc(FB.F.doc(FB.db,'users',USER.uid),{...o,email:USER.email,mensalista:false,admin:false,status:'pendente',createdAt:Date.now()})}catch(e){alert(errMsg(e))}
 }
 
+/* ---------- Regras da pelada ---------- */
+function viewRegras(){
+  if(isAdm())return `<div class="card"><h3>📜 Regras da pelada</h3><p class="m">Este texto aparece para todos os jogadores.</p>
+  <textarea id="rg_t" maxlength="5000" placeholder="Escreva aqui as regras da pelada...">${esc(REG)}</textarea>
+  <button class="p" onclick="saveRegras()">Salvar regras</button></div>`;
+  return `<div class="card"><h3>📜 Regras da pelada</h3>${REG?`<p style="white-space:pre-wrap;line-height:1.5">${esc(REG)}</p>`:'<p class="m">Nenhuma regra cadastrada ainda.</p>'}</div>`;
+}
+async function saveRegras(){
+  try{await FB.F.setDoc(FB.F.doc(FB.db,'regras','geral'),{texto:$('#rg_t').value.trim(),ts:Date.now()});alert('Regras salvas.')}catch(e){alert(errMsg(e))}
+}
+
 /* ---------- Relatar problemas ---------- */
 function viewReport(){
   if(sentOk) return `<div class="card"><h3>✅ Obrigado!</h3><p class="m">Seu relato foi enviado aos administradores.</p>
@@ -342,6 +355,8 @@ function viewAjuda(){
   <li>Se há menos mensalistas que vagas, os não mensalistas entram direto nas vagas que sobram.</li>
   <li><b>Depois das 24 horas</b> a reserva acaba: as vagas livres são de quem confirmar primeiro, mensalista ou não. Quem confirmou dentro do prazo mantém a vaga.</li>`:''}
   <li>Na lista de espera vale a ordem em que a pessoa confirmou.</li></ul>`);
+  h+=D('Copiar a lista de confirmados',`<p>Na tela da pelada, o botão <b>Copiar lista de confirmados</b> copia os nomes de quem está dentro, em ordem alfabética, para você colar onde precisar (por exemplo, para liberar a entrada).</p>`);
+  h+=D('Regras da pelada',`<p>No menu, <b>Regras da pelada</b> mostra o texto de regras do grupo.${isAdm()?' Como administrador, você pode editar esse texto ali mesmo.':''}</p>`);
   h+=D('Votação de notas',`<ul>
   <li>Quando o administrador <b>finaliza</b> a pelada, abre uma votação de <b>24 horas</b> só para quem jogou.</li>
   <li>Você dá uma nota <b>inteira de 1 a 10</b> para cada um dos outros jogadores. Não é possível votar em si mesmo.</li>
@@ -463,7 +478,7 @@ function viewPelada(){
   ${open&&hasM?(L.win?`<div class="m">⏱ Mensalistas têm prioridade até <b>${fms(L.dl)}</b>. Depois disso, as vagas livres são de quem confirmar primeiro.</div>`:'<div class="m">Prazo dos mensalistas encerrado: vagas livres por ordem de confirmação.</div>'):''}
   ${ME.mensalista?'<div class="m">Você é mensalista.</div>':''}`;
   if(open) h+=`<div class="big">${st}</div><div class="row"><button class="p on" onclick="setRsvp('${ME.id}','dentro')">Estou dentro</button><button class="p offb" onclick="setRsvp('${ME.id}','fora')">Estou fora</button></div>`;
-  h+='</div>';
+  h+=`<button class="s" style="width:100%;margin-top:8px" onclick="copyLista()">📋 Copiar lista de confirmados (${L.dentro.length})</button></div>`;
   h+=FIL('pel');
   if(p.status!=='aberta'&&p.times) h+=viewTimes(p);
   else{
@@ -476,6 +491,12 @@ function viewPelada(){
   if(isAdm()) h+=viewApuracao(p);
   if(isAdm()) h+=viewAdminP(p,L);
   return h;
+}
+async function copyLista(){
+  const p=curPel(),L=lists(p),nomes=L.dentro.slice().sort(byNome).map((u,i)=>`${i+1}. ${u.nome}`);
+  const t=`⚽ ${p.titulo}\n${fdate(p.data)}\n\n✅ Confirmados (${nomes.length}):\n${nomes.join('\n')||'(ninguém ainda)'}`;
+  try{await navigator.clipboard.writeText(t);alert('Lista copiada!')}
+  catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();alert(ok?'Lista copiada!':'Não consegui copiar.')}
 }
 function viewTimes(p){
   return p.times.map((t,i)=>`<div class="card"><h3>${['🟢','🔵','🟡','🔴','🟣','🟠','⚪','⚫'][i%8]} Time ${i+1}</h3>
