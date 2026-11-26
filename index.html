@@ -117,7 +117,7 @@ const localHtml=v=>!v?'':`<div class="m" style="margin-top:6px">📍 ${/^https?:
 const fdate=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s||'');return m?`${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`:''};
 
 let PRB=[], sentOk=false;
-let REG='', VN={}, FB={}, USER=undefined, ME=null, U={}, UP=[], UI=[], mainUnsubs=[], R={}, PL=[], RS={}, VT={}, DC={}, VD={}, CT=[], GRP='';
+let NEWSEL=new Set(), REG='', VN={}, FB={}, USER=undefined, ME=null, U={}, UP=[], UI=[], mainUnsubs=[], R={}, PL=[], RS={}, VT={}, DC={}, VD={}, CT=[], GRP='';
 let tab='peladas', curP=null, editU=null, showNew=false, mode='login', registering=false, usersLoaded=false;
 let unsubs=[], rsUnsub=null, subAdmin=false;
 const isAdm=()=>!!(ME&&ME.admin);
@@ -427,6 +427,8 @@ function viewAjuda(){
     h+=D('Editar presenças, sortear e finalizar',`<ul><li>Dentro da pelada, o bloco <b>Presenças (editar)</b> permite colocar qualquer jogador como dentro ou fora.</li>
     <li><b>Sortear times</b>: informe em quantos times dividir. Use <b>Sortear de novo</b> se quiser outra divisão ou <b>Cancelar sorteio</b> para reabrir as presenças.</li>
     <li><b>Finalizar pelada</b> encerra a pelada e abre a votação de notas de 24 horas.</li>
+    <li>Ao <b>criar a pelada</b> você pode marcar os jogadores que já estão confirmados. Eles entram dentro; quem confirmar depois segue a fila e vai para a espera quando as vagas acabarem.</li>
+    <li>Na lista de Dentro, o botão <b>⏳ Espera</b> manda o jogador para o fim da lista de espera (se sobrar vaga, ele volta sozinho). Para recolocá-lo dentro, use <b>Presenças (editar)</b>.</li>
     <li><b>Visitantes</b>: no bloco Visitantes informe idade, posição, nota e velocidade. Eles se chamam Visitante 1, Visitante 2... , entram direto como dentro e valem só para aquela pelada.</li>
     <li>Altere notas antes de sortear: o sorteio usa as notas do momento.</li></ul>`);
     h+=D('Apurar a votação',`<ul><li>No bloco <b>Apuração</b> você vê quantos jogadores votaram e quem ainda não votou. Dá para <b>encerrar a votação</b> antes das 24h.</li>
@@ -465,9 +467,11 @@ function viewPeladas(){
     <div><label>Hora (24h)</label><input id="n_h" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocomplete="off" oninput="maskTime(this)"></div></div>
     <label>Local (opcional)</label><input id="n_l" value="${LOCAL_PADRAO}" placeholder="Cole o link do Waze/Google Maps ou digite o endereço" autocomplete="off">
     <label>Número máximo de jogadores</label><input id="n_m" type="number" inputmode="numeric" value="20" min="2">
+    <label>Já confirmados (opcional): quem for marcado entra dentro; quem confirmar depois segue a fila</label>${FIL('cr')}
+    <div style="max-height:260px;overflow:auto;margin-bottom:8px">${Object.values(U).sort(byNome).map(u=>`<label class="chk" ${FR('cr',u.nome)}><input type="checkbox" ${NEWSEL.has(u.id)?'checked':''} onchange="this.checked?NEWSEL.add('${u.id}'):NEWSEL.delete('${u.id}')"> ${esc(u.nome)}</label>`).join('')}</div>
     <button class="p" onclick="createPelada()">Criar pelada</button>
     <button class="s" style="width:100%;margin-top:8px" onclick="showNew=false;render()">Cancelar</button></div>`
-    :`<button class="p" style="margin:0 0 10px" onclick="showNew=true;render()">+ Nova pelada</button>`;
+    :`<button class="p" style="margin:0 0 10px" onclick="NEWSEL=new Set();showNew=true;render()">+ Nova pelada</button>`;
   }
   if(!PL.length) h+='<div class="card m">Nenhuma pelada ainda.</div>';
   return h+PL.map(p=>`<div class="card" onclick="openP('${p.id}')" style="cursor:pointer"><div class="pl"><div class="i"><b>${esc(p.titulo)}</b><br><small>${fdate(p.data)} · ${p.max} vagas${p.local?' · 📍':''}</small></div>
@@ -482,7 +486,11 @@ async function createPelada(){
   if(!loc.ok)return alert('Link inválido. Use um link do Waze ou do Google Maps, ou digite o endereço.');
   const data=dia+'T'+hm;
   if(!(max>=2))return alert('Número máximo inválido.');
-  try{await FB.F.addDoc(FB.F.collection(FB.db,'peladas'),{titulo,data,local:loc.v,max,status:'aberta',createdAt:Date.now()});showNew=false;render()}catch(e){alert(errMsg(e))}
+  try{
+    const now=Date.now(),ref=await FB.F.addDoc(FB.F.collection(FB.db,'peladas'),{titulo,data,local:loc.v,max,status:'aberta',createdAt:now});
+    await Promise.all([...NEWSEL].filter(id=>U[id]).map(id=>FB.F.setDoc(FB.F.doc(FB.db,'peladas',ref.id,'rsvps',id),{intent:'dentro',ts:now,by:ME.id,pre:true})));
+    NEWSEL=new Set();showNew=false;render()
+  }catch(e){alert(errMsg(e))}
 }
 function openP(id){
   FQ={};curP=id;RS={};VT={};DC={};VD={};VN={};if(rsUnsub)rsUnsub();
@@ -507,8 +515,8 @@ const fms=ms=>{const d=new Date(ms),z=n=>String(n).padStart(2,'0');return `${z(d
 function lists(p,now=Date.now()){
   const us=Object.values(U),it=u=>RS[u.id]&&RS[u.id].intent,ts=u=>RS[u.id].ts||0,dl=deadline(p),win=now<dl;
   const dentroI=us.filter(u=>it(u)==='dentro');
-  const prio=dentroI.filter(u=>u.mensalista&&ts(u)<=dl).sort((a,b)=>ts(a)-ts(b));   // mensalistas que responderam no prazo
-  const rest=dentroI.filter(u=>!prio.includes(u)).sort((a,b)=>ts(a)-ts(b));          // demais, por ordem de chegada
+  const prio=dentroI.filter(u=>(u.mensalista||RS[u.id].pre)&&!RS[u.id].espera&&ts(u)<=dl).sort((a,b)=>ts(a)-ts(b));   // mensalistas que responderam no prazo
+  const rest=dentroI.filter(u=>!prio.includes(u)).sort((a,b)=>(RS[a.id].espera?1:0)-(RS[b.id].espera?1:0)||ts(a)-ts(b));          // demais, por ordem de chegada
   const pend=win?us.filter(u=>u.mensalista&&!RS[u.id]).length:0;                      // vagas ainda reservadas a mensalistas
   const vis=(p.visitantes||[]).map(v=>({...v,visitante:true}));
   const pr=[...vis,...prio],slots=Math.max(0,p.max-pr.length-pend);
@@ -534,7 +542,7 @@ function viewPelada(){
   h+=FIL('pel');
   if(p.status!=='aberta'&&p.times) h+=viewTimes(p);
   else{
-    h+=`<div class="card"><h3>✅ Dentro (${L.dentro.length})</h3>${L.dentro.slice().sort(byNome).map(u=>nameRow(u)).join('')||'<span class="m">Ninguém</span>'}</div>`;
+    h+=`<div class="card"><h3>✅ Dentro (${L.dentro.length})</h3>${L.dentro.slice().sort(byNome).map(u=>nameRow(u,isAdm()&&open&&!u.visitante?`<button class="s" onclick="toEspera('${u.id}')">⏳ Espera</button>`:'')).join('')||'<span class="m">Ninguém</span>'}</div>`;
     if(L.espera.length)h+=`<div class="card"><h3>⏳ Lista de espera (${L.espera.length})</h3>${L.espera.map((u,i)=>nameRow(u,`<small>${i+1}º</small>`)).join('')}</div>`;
     h+=`<div class="card"><h3><span class="xb">✕</span> Fora (${L.fora.length})</h3>${L.fora.slice().sort(byNome).map(u=>nameRow(u)).join('')||'<span class="m">Ninguém</span>'}</div>`;
     h+=`<div class="card"><h3>Sem resposta (${L.sem.length})</h3>${L.sem.slice().sort(byNome).map(u=>nameRow(u)).join('')||'<span class="m">Todos responderam</span>'}</div>`;
@@ -616,8 +624,12 @@ async function endVote(){
   if(!confirm('Encerrar a votação agora?'))return;
   try{await FB.F.updateDoc(FB.F.doc(FB.db,'peladas',curP),{votacaoAte:Date.now()})}catch(e){alert(errMsg(e))}
 }
+async function toEspera(uid){
+  if(!confirm('Enviar '+(U[uid]||{}).nome+' para a lista de espera?'))return;
+  try{await FB.F.setDoc(FB.F.doc(FB.db,'peladas',curP,'rsvps',uid),{intent:'dentro',ts:(RS[uid]||{}).ts||Date.now(),by:ME.id,espera:true})}catch(e){alert(errMsg(e))}
+}
 async function setRsvp(uid,intent){
-  const cur=RS[uid]&&RS[uid].intent;if(cur===intent)return;
+  const cur=RS[uid]&&RS[uid].intent;if(cur===intent&&!(uid!==ME.id&&RS[uid].espera))return;
   try{await FB.F.setDoc(FB.F.doc(FB.db,'peladas',curP,'rsvps',uid),{intent,ts:Date.now(),by:ME.id})}catch(e){alert(errMsg(e))}
 }
 
