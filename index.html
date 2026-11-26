@@ -15,7 +15,8 @@
 *{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--t);padding-bottom:24px}
 header{background:var(--g);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;font-weight:700;font-size:18px;position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center}
 header>span{white-space:nowrap}header small{font-weight:400;font-size:13px;line-height:1.25;text-align:right;margin-left:12px}
-#who span{display:block;font-size:11px;opacity:.85}textarea{min-height:130px;resize:vertical;font-family:inherit}
+#who{min-width:0;overflow:hidden}#who,#who span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#who span{display:block;font-size:11px;opacity:.85}
+@media(max-width:380px){header{font-size:15px;padding-left:12px;padding-right:12px}#mb{font-size:22px;padding-right:6px}header small{font-size:12px;margin-left:8px;max-width:34vw}}textarea{min-height:130px;resize:vertical;font-family:inherit}
 main{padding:12px;max-width:640px;margin:auto}
 nav{position:fixed;top:0;bottom:0;left:0;width:280px;max-width:84vw;background:var(--c);z-index:20;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);transform:translateX(-102%);transition:transform .22s ease;box-shadow:2px 0 12px #0004;overflow:auto}
 nav.open{transform:none}
@@ -608,10 +609,12 @@ function viewApuracao(p){
   ${faltam.length?`<div class="m">Ainda não votaram: ${faltam.map(u=>U[u].nome).sort((a,b)=>a.localeCompare(b,'pt')).map(esc).join(', ')}</div>`:'<div class="m">Todos votaram.</div>'}`;
   if(open) return h+`<button class="s" style="width:100%;margin-top:8px" onclick="endVote()">Encerrar votação agora</button></div>`;
   const {out,same}=propostas(p);
-  const pend=out.filter(x=>!DC[x.id]),done=out.filter(x=>DC[x.id]);
+  const pend=out.filter(x=>!DC[x.id]);
   h+=pend.length?pend.sort((a,b)=>byNome(U[a.id],U[b.id])).map(x=>`<div class="pl" style="padding:6px 0;border-top:1px solid #8883">${avatar(U[x.id],28)}<div class="i"><b>${esc(U[x.id].nome)}</b><br><small>nota ${x.de==null?'—':x.de} → <b>${x.para}</b> (média ${x.media.toFixed(2)} · ${x.n} de ${Math.max(tot-1,1)} votos)</small></div>
     <button class="s on" onclick="decide('${x.id}','aceita',${x.para})">Aceitar</button><button class="d" onclick="decide('${x.id}','negada',${x.para})">Negar</button></div>`).join(''):'<p class="m">Nenhuma alteração pendente.</p>';
-  if(done.length)h+=`<div class="m" style="margin-top:8px">Decididas: ${done.map(x=>`${esc(U[x.id].nome)} (${DC[x.id].status})`).join(', ')}</div>`;
+  // Decisões vêm do registro (DC): depois de aceitar, a nota nova fica igual à média e a proposta deixa de existir.
+  const dec=Object.keys(DC).filter(id=>U[id]).sort((a,b)=>byNome(U[a],U[b]));
+  if(dec.length)h+=`<div class="m" style="margin-top:8px">Decididas: ${dec.map(id=>`${esc(U[id].nome)} (${DC[id].status}: ${DC[id].de??'—'} → ${DC[id].para})`).join(', ')}</div>`;
   if(same.length)h+=`<div class="m" style="margin-top:4px">${same.length} jogador(es) sem mudança de nota.</div>`;
   return h+'</div>';
 }
@@ -632,7 +635,9 @@ async function toEspera(uid){
 }
 async function setRsvp(uid,intent){
   const cur=RS[uid]&&RS[uid].intent;if(cur===intent&&!(uid!==ME.id&&RS[uid].espera))return;
-  try{await FB.F.setDoc(FB.F.doc(FB.db,'peladas',curP,'rsvps',uid),{intent,ts:Date.now(),by:ME.id})}catch(e){alert(errMsg(e))}
+  // Jogador punido (mandado para a espera pelo admin) continua punido ao mudar a própria resposta; só o admin tira a punição.
+  const d={intent,ts:Date.now(),by:ME.id};if(!isAdm()&&RS[uid]&&RS[uid].espera)d.espera=true;
+  try{await FB.F.setDoc(FB.F.doc(FB.db,'peladas',curP,'rsvps',uid),d)}catch(e){alert(errMsg(e))}
 }
 
 /* ---------- Ações do admin na pelada ---------- */

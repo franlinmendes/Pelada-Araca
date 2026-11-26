@@ -43,6 +43,9 @@
         const a = Math.floor(Math.random() * n), b = Math.floor(Math.random() * n);
         if (a === b || !teams[a].length || !teams[b].length) continue;
         const i1 = Math.floor(Math.random() * teams[a].length), i2 = Math.floor(Math.random() * teams[b].length);
+        // Goleiros só trocam com goleiros: a divisão inicial já espalha os goleiros
+        // (no máximo 1 de diferença entre os times) e essa regra garante que continue assim.
+        if ((teams[a][i1].pos === 'goleiro') !== (teams[b][i2].pos === 'goleiro')) continue;
         [teams[a][i1], teams[b][i2]] = [teams[b][i2], teams[a][i1]];
         const c2 = cost(teams);
         if (c2 <= c) c = c2; else [teams[a][i1], teams[b][i2]] = [teams[b][i2], teams[a][i1]];
