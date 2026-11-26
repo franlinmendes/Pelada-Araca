@@ -295,11 +295,63 @@ async function doComplete(){
 }
 
 /* ---------- Regras da pelada ---------- */
+const REGRAS_PADRAO=`Limite de jogadores: 20
+4 times de 5. Inegociável
+Lista de reservas ilimitados.
+
+Os times serão feitos às 19:20
+Pelada começará às 19:30
+Se alguém da lista não tiver chegado pra jogar com seu time, automaticamente sobe o da reserva pra completar o time.
+O cara que era da lista vira o reserva (o primeiro reserva)
+(Isso força a turma chegar na hora)
+
+—X—
+
+10 minutos corridos independente do placar.
+Motivos: todos jogarem o tempo justo + evitar a punição de levar dois gols rápidos. A intenção da pelada é todos correrem.
+Lembrando que: empate sai os dois.
+
+—X—
+
+Juiz vai deixar os jogadores se comunicarem. Pode falar: “deixa, sai, vai, abre, dentu, lá ele, etc”
+
+SEM XINGAMENTOS
+Todo xingamento será punido com cartão azul (2 minutos fora)
+
+“Deixar falar” - Motivo: isso vai ser confusão toda pelada. As 3 vezes que teve discussão na pelada passada foi com relação a isso. Melhor evitar. No calor da emoção todos vão falar, não tem jeito.
+
+—X—
+
+Carrinho: falta, 2 toques.
+2 carrinhos na mesma pelada: Cartão amarelo.
+3 carrinhos: segundo amarelo, expulso do jogo em andamento, não da noite: ele pode voltar na próxima pelada.
+
+Dependendo do carrinho:
+Cartão azul: 2 minutos fora (decisão do juiz, sem reclamação)
+
+Obs: carrinho pra evitar que a bola saia não tem punição, é só carrinho em disputa de bola entre dois jogadores.
+
+—X—
+
+2 amarelos na mesma noite ou vermelho:
+Na pelada da semana seguinte não pode colocar nome na lista, mas pode ficar na reserva.
+Se der sorte: joga.
+
+—X—
+
+Time que ganhar duas seguidas: sai.
+Motivo: dar tempo pra todos jogarem o tempo justo e não ficar uma panelinha chata.
+
+—X—
+
+Uso de chuteira: Obrigatória`;
 function viewRegras(){
-  if(isAdm())return `<div class="card"><h3>📜 Regras da pelada</h3><p class="m">Este texto aparece para todos os jogadores.</p>
-  <textarea id="rg_t" maxlength="5000" placeholder="Escreva aqui as regras da pelada...">${esc(REG)}</textarea>
-  <button class="p" onclick="saveRegras()">Salvar regras</button></div>`;
-  return `<div class="card"><h3>📜 Regras da pelada</h3>${REG?`<p style="white-space:pre-wrap;line-height:1.5">${esc(REG)}</p>`:'<p class="m">Nenhuma regra cadastrada ainda.</p>'}</div>`;
+  const T=REG||REGRAS_PADRAO;
+  if(isAdm())return `<div class="card"><h3>📜 Regras da pelada</h3><p class="m">Só administradores editam. Este texto aparece para todos os jogadores. Lembre de tocar em Salvar.</p>
+  <textarea id="rg_t" maxlength="5000" style="min-height:420px" placeholder="Escreva aqui as regras da pelada...">${esc(T)}</textarea>
+  <button class="p" onclick="saveRegras()">Salvar regras</button>
+  <button class="s" style="width:100%;margin-top:8px" onclick="if(confirm('Voltar ao texto inicial das regras?')){$('#rg_t').value=REGRAS_PADRAO}">Restaurar texto inicial</button></div>`;
+  return `<div class="card"><h3>📜 Regras da pelada</h3><p style="white-space:pre-wrap;line-height:1.5">${esc(T)}</p></div>`;
 }
 async function saveRegras(){
   try{await FB.F.setDoc(FB.F.doc(FB.db,'regras','geral'),{texto:$('#rg_t').value.trim(),ts:Date.now()});alert('Regras salvas.')}catch(e){alert(errMsg(e))}
