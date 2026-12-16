@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Backup dos dados</title>
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#f2f5f3;color:#17211b;padding:16px}
+.card{background:#fff;border-radius:12px;padding:16px;max-width:560px;margin:auto;box-shadow:0 1px 3px #0002}
+button{background:#0e8a4b;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:700;width:100%;margin-top:8px}
+button:disabled{opacity:.5}
+pre{white-space:pre-wrap;font-size:13px;background:#f2f5f3;padding:8px;border-radius:8px;max-height:50vh;overflow:auto}
+.m{color:#6b7a70;font-size:14px}
+</style></head><body>
+<div class="card">
+  <h3>Backup dos dados (somente administradores)</h3>
+  <p class="m">Baixa um arquivo JSON com todas as coleções do Firestore: jogadores, notas, peladas (com presenças, votos, notas de visitantes e decisões), regras, avisos e relatos. Use antes de cada publicação grande e guarde o arquivo fora do repositório: ele contém e-mails e notas.</p>
+  <p class="m">É preciso estar logado como administrador no app, neste mesmo navegador.</p>
+  <p id="st">Carregando...</p>
+  <button id="go" disabled onclick="run()">Baixar backup</button>
+  <pre id="log"></pre>
+</div>
+<script src="firebase-config.js"></script>
+<script>
+let FB={};
+const log=t=>{document.getElementById('log').textContent+=t+'\n'};
+const st=t=>document.getElementById('st').textContent=t;
+(async()=>{
+  try{
+    const B='https://www.gstatic.com/firebasejs/10.12.2/';
+    const [A0,AU,F]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);
+    const app=A0.initializeApp(window.FIREBASE_CONFIG);
+    FB={AU,F,auth:AU.getAuth(app),db:F.getFirestore(app)};
+    AU.onAuthStateChanged(FB.auth,async u=>{
+      if(!u){st('Você não está logado. Entre no app como administrador e volte aqui.');return}
+      const me=await F.getDoc(F.doc(FB.db,'users',u.uid)).catch(()=>null);
+      if(!me||!me.exists()||me.data().admin!==true){st('Esta conta não é de administrador.');return}
+      st('Logado como '+(me.data().nome||u.email)+' (administrador).');
+      document.getElementById('go').disabled=false;
+    });
+  }catch(e){st('Sem conexão com o servidor.')}
+})();
+async function dumpCol(path,subs=[]){
+  const {F,db}=FB,out={};
+  const s=await F.getDocs(F.collection(db,...path));
+  for(const d of s.docs){
+    out[d.id]={data:d.data()};
+    for(const sub of subs){
+      const c=await dumpCol([...path,d.id,sub]);
+      if(Object.keys(c).length)(out[d.id].sub=out[d.id].sub||{})[sub]=c;
+    }
+  }
+  return out;
+}
+async function run(){
+  const b=document.getElementById('go');b.disabled=true;document.getElementById('log').textContent='';
+  try{
+    const res={projeto:window.FIREBASE_CONFIG.projectId,geradoEm:new Date().toISOString(),colecoes:{}};
+    for(const [c,subs] of [['users'],['ratings'],['regras'],['config'],['problemas'],['peladas',['rsvps','votos','vnotas','decisoes']]]){
+      res.colecoes[c]=await dumpCol([c],subs||[]);
+      log(c+': '+Object.keys(res.colecoes[c]).length+' documentos');
+    }
+    const blob=new Blob([JSON.stringify(res,null,1)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='backup-'+res.projeto+'-'+res.geradoEm.slice(0,16).replace(/[:T]/g,'-')+'.json';
+    document.body.appendChild(a);a.click();a.remove();
+    log('Pronto. Arquivo baixado: '+a.download);
+  }catch(e){log('Erro: '+(e.code||e.message))}
+  b.disabled=false;
+}
+</script>
+</body></html>
