@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Migração para grupos - Pelada Raiz</title>
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#f7f0e1;color:#17211b;padding:16px}
+.card{background:#fff;border-radius:12px;padding:16px;max-width:640px;margin:0 auto 12px;box-shadow:0 1px 3px #0002}
+button{background:#2f5a40;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:16px;font-weight:700;width:100%;margin-top:8px}
+button.s{background:none;color:#2f5a40;border:1px solid #2f5a40}
+button:disabled{opacity:.5}
+pre{white-space:pre-wrap;font-size:13px;background:#f2f5f3;padding:8px;border-radius:8px;max-height:55vh;overflow:auto}
+.m{color:#5b5346;font-size:14px}.ok{color:#1b7a3a;font-weight:700}.no{color:#c0392b;font-weight:700}
+</style></head><body>
+<div class="card">
+  <h3>Migração para o modelo de grupos</h3>
+  <p class="m">Copia o grupo atual (jogadores, administradores, mensalistas, notas, peladas com presenças, votos e decisões, regras, avisos e relatos) para o grupo <b>Pelada Flor do Araçá</b> no modelo novo. Os dados antigos <b>não são apagados nem alterados</b>. Rodar de novo só completa o que faltou: nada que já existe no grupo novo é sobrescrito.</p>
+  <p class="m"><b>Atenção:</b> assim que a migração começa, o modelo antigo fica só para leitura. Quem estiver com o app antigo aberto não consegue mais confirmar presença até recarregar a página.</p>
+  <p class="m">Antes: publique as regras novas do Firestore (que ainda incluem as antigas) e faça um backup em <a href="backup.html">backup.html</a>. Precisa estar logado como administrador no app, neste navegador.</p>
+  <p id="st">Carregando...</p>
+  <button class="s" id="sim" disabled onclick="run(true)">1. Simular (só conta, não grava nada)</button>
+  <button id="go" disabled onclick="run(false)">2. Migrar</button>
+  <pre id="log"></pre>
+</div>
+<script src="firebase-config.js"></script>
+<script>
+const GID = "araca", NOME = "Pelada Flor do Araçá", LOCAL_PADRAO = "https://maps.app.goo.gl/GMAQRhsgS6eGXB4j8";
+const REGRAS_PADRAO = `Limite de jogadores: 20
+4 times de 5. Inegociável
+Lista de reservas ilimitados.
+
+Os times serão feitos às 19:20
+Pelada começará às 19:30
+Se alguém da lista não tiver chegado pra jogar com seu time, automaticamente sobe o da reserva pra completar o time.
+O cara que era da lista vira o reserva (o primeiro reserva)
+(Isso força a turma chegar na hora)
+
+—X—
+
+10 minutos corridos independente do placar.
+Motivos: todos jogarem o tempo justo + evitar a punição de levar dois gols rápidos. A intenção da pelada é todos correrem.
+Lembrando que: empate sai os dois.
+
+—X—
+
+Juiz vai deixar os jogadores se comunicarem. Pode falar: “deixa, sai, vai, abre, dentu, lá ele, etc”
+
+SEM XINGAMENTOS
+Todo xingamento será punido com cartão azul (2 minutos fora)
+
+“Deixar falar” - Motivo: isso vai ser confusão toda pelada. As 3 vezes que teve discussão na pelada passada foi com relação a isso. Melhor evitar. No calor da emoção todos vão falar, não tem jeito.
+
+—X—
+
+Carrinho: falta, 2 toques.
+2 carrinhos na mesma pelada: Cartão amarelo.
+3 carrinhos: segundo amarelo, expulso do jogo em andamento, não da noite: ele pode voltar na próxima pelada.
+
+Dependendo do carrinho:
+Cartão azul: 2 minutos fora (decisão do juiz, sem reclamação)
+
+Obs: carrinho pra evitar que a bola saia não tem punição, é só carrinho em disputa de bola entre dois jogadores.
+
+—X—
+
+2 amarelos na mesma noite ou vermelho:
+Na pelada da semana seguinte não pode colocar nome na lista, mas pode ficar na reserva.
+Se der sorte: joga.
+
+—X—
+
+Time que ganhar duas seguidas: sai.
+Motivo: dar tempo pra todos jogarem o tempo justo e não ficar uma panelinha chata.
+
+—X—
+
+Uso de chuteira: Obrigatória`;
+let FB = {}, ME = null;
+const log = (t, c) => {
+  const p = document.getElementById("log");
+  const s = document.createElement("div");
+  if (c) s.className = c;
+  s.textContent = t;
+  p.appendChild(s);
+  p.scrollTop = 1e9;
+};
+const st = (t) => document.getElementById("st").textContent = t;
+(async () => {
+  try {
+    const B = "https://www.gstatic.com/firebasejs/10.12.2/";
+    const [A0, AU, F] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-auth.js"), import(B + "firebase-firestore.js")]);
+    const app = A0.initializeApp(window.FIREBASE_CONFIG);
+    FB = { AU, F, auth: AU.getAuth(app), db: F.getFirestore(app) };
+    AU.onAuthStateChanged(FB.auth, async (u) => {
+      if (!u) {
+        st("Você não está logado. Entre no app como administrador e volte aqui.");
+        return;
+      }
+      const me = await F.getDoc(F.doc(FB.db, "users", u.uid)).catch(() => null);
+      if (!me || !me.exists() || me.data().admin !== true) {
+        st("Esta conta não é administradora do grupo atual.");
+        return;
+      }
+      ME = { id: u.uid, ...me.data(), authEmail: u.email };
+      st("Logado como " + (ME.nome || u.email) + " (administrador).");
+      document.getElementById("sim").disabled = false;
+      document.getElementById("go").disabled = false;
+    });
+  } catch (e) {
+    st("Sem conexão com o servidor.");
+  }
+})();
+const D = (...p) => FB.F.doc(FB.db, ...p), C = (...p) => FB.F.collection(FB.db, ...p);
+async function all(...p) {
+  const s = await FB.F.getDocs(C(...p));
+  return s.docs.map((d) => ({ id: d.id, data: d.data() }));
+}
+function newCode() {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (const x of crypto.getRandomValues(new Uint32Array(8))) c += A[x % A.length];
+  return c;
+}
+const PERF = ["nome", "nascimento", "pos", "foto", "idade"];
+async function run(sim) {
+  const { F } = FB;
+  document.getElementById("log").textContent = "";
+  for (const b of document.querySelectorAll("button")) b.disabled = true;
+  const cnt = {};
+  const inc = (k, n = 1) => cnt[k] = (cnt[k] || 0) + n;
+  // Só cria o que ainda não existe no grupo novo: nunca sobrescreve dados já usados no app novo.
+  const exist = {};
+  const have = async (...p) => {
+    const k = p.join("/");
+    if (!exist[k]) {
+      exist[k] = new Set();
+      try {
+        (await F.getDocs(C(...p))).docs.forEach((d) => exist[k].add(d.id));
+      } catch (e) {
+      }
+    }
+    return exist[k];
+  };
+  const put = async (ref, data, k) => {
+    const col = ref.path.split("/").slice(0, -1);
+    const ids = await have(...col);
+    if (ids.has(ref.id)) {
+      inc(k + " (já existia)");
+      return;
+    }
+    inc(k);
+    if (!sim) {
+      await F.setDoc(ref, data);
+      ids.add(ref.id);
+    }
+  };
+  try {
+    // ---------- 1. Ler o modelo antigo ----------
+    const users = await all("users"), ratings = await all("ratings"), probs = await all("problemas"), peladas = await all("peladas");
+    const reg = await F.getDoc(D("regras", "geral")), ct = await F.getDoc(D("config", "contatos"));
+    log(`Lido: ${users.length} jogadores, ${ratings.length} notas, ${peladas.length} peladas, ${probs.length} relatos.`);
+    // ---------- 2. Grupo e o seu vínculo de admin ----------
+    const g = await F.getDoc(D("grupos", GID));
+    if (!g.exists()) {
+      log("Criando o grupo " + NOME + "...");
+      if (!sim) {
+        // Grupo e o seu vínculo de admin no mesmo lote: ou os dois são gravados, ou nenhum.
+        const b = F.writeBatch(FB.db), agora = Date.now();
+        b.set(D("grupos", GID), { nome: NOME, criadoPor: ME.id, criadoEm: agora, vagasPadrao: 20, localPadrao: LOCAL_PADRAO, origem: "migracao" });
+        b.set(D("grupos", GID, "membros", ME.id), {
+          uid: ME.id,
+          gid: GID,
+          grupoNome: NOME,
+          status: "aprovado",
+          admin: true,
+          mensalista: !!ME.mensalista,
+          ...Object.fromEntries(PERF.filter((k) => ME[k] != null).map((k) => [k, ME[k]])),
+          email: String(ME.authEmail || ME.email || "").toLowerCase(),
+          criadoEm: ME.createdAt || agora
+        });
+        await b.commit();
+      }
+    } else {
+      log("O grupo já existe (rodada anterior): continuando sem duplicar.");
+      const mm = await F.getDoc(D("grupos", GID, "membros", ME.id)).catch(() => null);
+      if (!mm || !mm.exists() || mm.data().admin !== true) throw new Error("O grupo já existe, mas você não é administrador dele no modelo novo. Peça ao administrador que criou o grupo para rodar a migração.");
+    }
+    // ---------- 3. Jogadores -> membros ----------
+    for (const u of users) {
+      const d = u.data, m = {
+        uid: u.id,
+        gid: GID,
+        grupoNome: NOME,
+        status: d.status || "pendente",
+        admin: d.admin === true,
+        mensalista: d.mensalista === true,
+        email: String(d.email || "").toLowerCase(),
+        criadoEm: d.createdAt || Date.now()
+      };
+      for (const k of PERF) if (d[k] != null) m[k] = d[k];
+      if (u.id === ME.id) {
+        m.admin = true;
+        m.status = "aprovado";
+      }
+      await put(D("grupos", GID, "membros", u.id), m, "membros");
+    }
+    for (const r of ratings) await put(D("grupos", GID, "ratings", r.id), r.data, "ratings");
+    for (const r of probs) await put(D("grupos", GID, "problemas", r.id), r.data, "problemas");
+    const texto = reg.exists() && reg.data().texto || REGRAS_PADRAO;
+    await put(D("grupos", GID, "regras", "geral"), { texto, ts: Date.now() }, "regras");
+    if (ct.exists()) await put(D("grupos", GID, "config", "contatos"), ct.data(), "config");
+    // ---------- 4. Peladas e tudo dentro delas ----------
+    for (const p of peladas) {
+      await put(D("grupos", GID, "peladas", p.id), p.data, "peladas");
+      for (const sub of ["rsvps", "votos", "vnotas", "decisoes"]) {
+        const xs = await all("peladas", p.id, sub);
+        for (const x of xs) await put(D("grupos", GID, "peladas", p.id, sub, x.id), x.data, sub);
+      }
+    }
+    // ---------- 5. Link de convite ----------
+    const g2 = sim ? null : await F.getDoc(D("grupos", GID));
+    if (!sim && !(g2.exists() && g2.data().codigo)) {
+      const c = newCode();
+      await F.setDoc(D("codigos", c), { gid: GID, nome: NOME, ts: Date.now() });
+      await F.updateDoc(D("grupos", GID), { codigo: c });
+      log("Link de convite criado (código " + c + ").");
+    }
+    log((sim ? "SIMULAÇÃO (nada foi gravado): " : "Copiado: ") + Object.entries(cnt).map(([k, v]) => k + " " + v).join(", "), "ok");
+    // ---------- 6. Conferência ----------
+    if (!sim) {
+      const chk = [["membros", users.length], ["ratings", ratings.length], ["problemas", probs.length], ["peladas", peladas.length]];
+      let ok = true;
+      for (const [k, n] of chk) {
+        const got = (await all("grupos", GID, k)).length;
+        const bom = got >= n;
+        ok = ok && bom;
+        log(`Conferência ${k}: antigo ${n}, novo ${got} ${bom ? "✔" : "✘"}`, bom ? "" : "no");
+      }
+      let pres = 0, presN = 0;
+      for (const p of peladas) {
+        pres += (await all("peladas", p.id, "rsvps")).length;
+        presN += (await all("grupos", GID, "peladas", p.id, "rsvps")).length;
+      }
+      log(`Conferência presenças: antigo ${pres}, novo ${presN} ${presN >= pres ? "✔" : "✘"}`, presN >= pres ? "" : "no");
+      ok = ok && presN >= pres;
+      const adm = users.filter((u) => u.data.admin === true).length, admN = (await all("grupos", GID, "membros")).filter((x) => x.data.admin === true).length;
+      log(`Conferência administradores: antigo ${adm}, novo ${admN} ${admN >= adm ? "✔" : "✘"}`, admN >= adm ? "" : "no");
+      ok = ok && admN >= adm;
+      if (ok) await F.updateDoc(D("grupos", GID), { migradoEm: Date.now() });
+      log(ok ? "Migração concluída e conferida. O app novo já pode ser usado." : "Há diferenças: não use o app novo ainda e me mande este log.", ok ? "ok" : "no");
+    }
+  } catch (e) {
+    log("Erro: " + (e.code || "") + " " + (e.message || e), "no");
+  }
+  for (const b of document.querySelectorAll("button")) b.disabled = false;
+}
+</script>
+</body></html>
