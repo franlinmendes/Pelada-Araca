@@ -34,11 +34,18 @@
     return teams;
   }
 
-  function balance(players, n) {
+  // Assinatura de uma divisão (a ordem dos times e dos jogadores não importa).
+  const sig = (teams) => teams.map(t => t.map(p => p.id).sort().join(',')).sort().join('|');
+
+  // evitar: divisão atual (lista de times com ids). No "Sortear de novo", a divisão atual recebe
+  // uma penalidade enorme, então o resultado é a melhor divisão DIFERENTE dela.
+  function balance(players, n, evitar) {
+    const proibida = evitar && evitar.length === n ? sig(evitar.map(t => t.map(id => ({ id })))) : null;
+    const custo = proibida ? (t) => cost(t) + (sig(t) === proibida ? 1e9 : 0) : cost;
     let best = null, bestC = Infinity;
     for (let r = 0; r < 30; r++) {
       let teams = initial(players, n);
-      let c = cost(teams);
+      let c = custo(teams);
       for (let i = 0; i < 1500; i++) {
         const a = Math.floor(Math.random() * n), b = Math.floor(Math.random() * n);
         if (a === b || !teams[a].length || !teams[b].length) continue;
@@ -47,13 +54,13 @@
         // (no máximo 1 de diferença entre os times) e essa regra garante que continue assim.
         if ((teams[a][i1].pos === 'goleiro') !== (teams[b][i2].pos === 'goleiro')) continue;
         [teams[a][i1], teams[b][i2]] = [teams[b][i2], teams[a][i1]];
-        const c2 = cost(teams);
+        const c2 = custo(teams);
         if (c2 <= c) c = c2; else [teams[a][i1], teams[b][i2]] = [teams[b][i2], teams[a][i1]];
       }
       if (c < bestC) { bestC = c; best = teams.map(t => t.slice()); }
     }
     return best;
   }
-  root.Balance = { balance, cost, POS };
+  root.Balance = { balance, cost, sig, POS };
   if (typeof module !== 'undefined') module.exports = root.Balance;
 })(typeof window !== 'undefined' ? window : globalThis);

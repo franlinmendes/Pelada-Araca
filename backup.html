@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Backup dos dados</title>
+<title>Backup dos dados - Pelada Raiz</title>
 <style>
 body{margin:0;font:16px system-ui,sans-serif;background:#f2f5f3;color:#17211b;padding:16px}
 .card{background:#fff;border-radius:12px;padding:16px;max-width:560px;margin:auto;box-shadow:0 1px 3px #0002}
@@ -14,59 +14,95 @@ pre{white-space:pre-wrap;font-size:13px;background:#f2f5f3;padding:8px;border-ra
 </style></head><body>
 <div class="card">
   <h3>Backup dos dados (somente administradores)</h3>
-  <p class="m">Baixa um arquivo JSON com todas as coleções do Firestore: jogadores, notas, peladas (com presenças, votos, notas de visitantes e decisões), regras, avisos e relatos. Use antes de cada publicação grande e guarde o arquivo fora do repositório: ele contém e-mails e notas.</p>
-  <p class="m">É preciso estar logado como administrador no app, neste mesmo navegador.</p>
+  <p class="m">Baixa um arquivo JSON com os dados de todos os grupos em que você é administrador (jogadores, notas, peladas com presenças, votos e decisões, regras, avisos, convites e relatos) e, enquanto existirem, as coleções do modelo antigo. Use antes de cada publicação grande e guarde o arquivo fora do repositório: ele contém e-mails e notas.</p>
+  <p class="m">É preciso estar logado no app, neste mesmo navegador.</p>
   <p id="st">Carregando...</p>
   <button id="go" disabled onclick="run()">Baixar backup</button>
   <pre id="log"></pre>
 </div>
 <script src="firebase-config.js"></script>
 <script>
-let FB={};
-const log=t=>{document.getElementById('log').textContent+=t+'\n'};
-const st=t=>document.getElementById('st').textContent=t;
-(async()=>{
-  try{
-    const B='https://www.gstatic.com/firebasejs/10.12.2/';
-    const [A0,AU,F]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);
-    const app=A0.initializeApp(window.FIREBASE_CONFIG);
-    FB={AU,F,auth:AU.getAuth(app),db:F.getFirestore(app)};
-    AU.onAuthStateChanged(FB.auth,async u=>{
-      if(!u){st('Você não está logado. Entre no app como administrador e volte aqui.');return}
-      const me=await F.getDoc(F.doc(FB.db,'users',u.uid)).catch(()=>null);
-      if(!me||!me.exists()||me.data().admin!==true){st('Esta conta não é de administrador.');return}
-      st('Logado como '+(me.data().nome||u.email)+' (administrador).');
-      document.getElementById('go').disabled=false;
+let FB = {};
+const log = (t) => {
+  document.getElementById("log").textContent += t + "\n";
+};
+const st = (t) => document.getElementById("st").textContent = t;
+(async () => {
+  try {
+    const B = "https://www.gstatic.com/firebasejs/10.12.2/";
+    const [A0, AU, F] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-auth.js"), import(B + "firebase-firestore.js")]);
+    const app = A0.initializeApp(window.FIREBASE_CONFIG);
+    FB = { AU, F, auth: AU.getAuth(app), db: F.getFirestore(app) };
+    AU.onAuthStateChanged(FB.auth, async (u) => {
+      if (!u) {
+        st("Você não está logado. Entre no app como administrador e volte aqui.");
+        return;
+      }
+      const me = await F.getDoc(F.doc(FB.db, "users", u.uid)).catch(() => null);
+      FB.uid = u.uid;
+      FB.legAdmin = !!(me && me.exists() && me.data().admin === true);
+      const ms = await F.getDocs(F.query(F.collectionGroup(FB.db, "membros"), F.where("uid", "==", u.uid))).catch(() => null);
+      FB.grupos = ms ? ms.docs.map((d) => d.data()).filter((m) => m.admin === true && m.status === "aprovado").map((m) => m.gid || "") : [];
+      if (!FB.legAdmin && !FB.grupos.length) {
+        st("Esta conta não é administradora de nenhum grupo.");
+        return;
+      }
+      st("Logado como " + (me && me.exists() && me.data().nome || u.email) + ". Grupos que entram no backup: " + (FB.grupos.length || 0) + (FB.legAdmin ? " + modelo antigo" : "") + ".");
+      document.getElementById("go").disabled = false;
     });
-  }catch(e){st('Sem conexão com o servidor.')}
+  } catch (e) {
+    st("Sem conexão com o servidor.");
+  }
 })();
-async function dumpCol(path,subs=[]){
-  const {F,db}=FB,out={};
-  const s=await F.getDocs(F.collection(db,...path));
-  for(const d of s.docs){
-    out[d.id]={data:d.data()};
-    for(const sub of subs){
-      const c=await dumpCol([...path,d.id,sub]);
-      if(Object.keys(c).length)(out[d.id].sub=out[d.id].sub||{})[sub]=c;
+async function dumpCol(path, subs = []) {
+  const { F, db } = FB, out = {};
+  const s = await F.getDocs(F.collection(db, ...path));
+  for (const d of s.docs) {
+    out[d.id] = { data: d.data() };
+    for (const sub of subs) {
+      const c = await dumpCol([...path, d.id, sub]);
+      if (Object.keys(c).length) (out[d.id].sub = out[d.id].sub || {})[sub] = c;
     }
   }
   return out;
 }
-async function run(){
-  const b=document.getElementById('go');b.disabled=true;document.getElementById('log').textContent='';
-  try{
-    const res={projeto:window.FIREBASE_CONFIG.projectId,geradoEm:new Date().toISOString(),colecoes:{}};
-    for(const [c,subs] of [['users'],['ratings'],['regras'],['config'],['problemas'],['peladas',['rsvps','votos','vnotas','decisoes']]]){
-      res.colecoes[c]=await dumpCol([c],subs||[]);
-      log(c+': '+Object.keys(res.colecoes[c]).length+' documentos');
+async function run() {
+  const b = document.getElementById("go");
+  b.disabled = true;
+  document.getElementById("log").textContent = "";
+  try {
+    const res = { projeto: window.FIREBASE_CONFIG.projectId, geradoEm: (new Date()).toISOString(), colecoes: {} };
+    if (FB.legAdmin) {
+      for (const [c, subs] of [["users"], ["ratings"], ["regras"], ["config"], ["problemas"], ["peladas", ["rsvps", "votos", "vnotas", "decisoes"]]]) {
+        try {
+          res.colecoes[c] = await dumpCol([c], subs || []);
+          log("antigo/" + c + ": " + Object.keys(res.colecoes[c]).length + " documentos");
+        } catch (e) {
+          log("antigo/" + c + ": sem acesso (normal depois da migração)");
+        }
+      }
     }
-    const blob=new Blob([JSON.stringify(res,null,1)],{type:'application/json'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-    a.download='backup-'+res.projeto+'-'+res.geradoEm.slice(0,16).replace(/[:T]/g,'-')+'.json';
-    document.body.appendChild(a);a.click();a.remove();
-    log('Pronto. Arquivo baixado: '+a.download);
-  }catch(e){log('Erro: '+(e.code||e.message))}
-  b.disabled=false;
+    res.grupos = {};
+    for (const gid of FB.grupos) {
+      const g = await FB.F.getDoc(FB.F.doc(FB.db, "grupos", gid)), o = { data: g.exists() ? g.data() : null, sub: {} };
+      for (const [c, subs] of [["membros"], ["ratings"], ["regras"], ["config"], ["problemas"], ["convites"], ["peladas", ["rsvps", "votos", "vnotas", "decisoes"]]]) {
+        o.sub[c] = await dumpCol(["grupos", gid, c], subs || []);
+      }
+      res.grupos[gid] = o;
+      log("grupo " + ((o.data || {}).nome || gid) + ": " + Object.keys(o.sub.membros).length + " membros, " + Object.keys(o.sub.peladas).length + " peladas");
+    }
+    const blob = new Blob([JSON.stringify(res, null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "backup-" + res.projeto + "-" + res.geradoEm.slice(0, 16).replace(/[:T]/g, "-") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log("Pronto. Arquivo baixado: " + a.download);
+  } catch (e) {
+    log("Erro: " + (e.code || e.message));
+  }
+  b.disabled = false;
 }
 </script>
 </body></html>

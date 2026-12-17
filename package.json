@@ -1,0 +1,13 @@
+{
+  "name": "pelada-raiz",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:regras": "firebase emulators:exec --only firestore --project pelada-raiz-test \"node --test tests/\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^13.0.0"
+  }
+}
