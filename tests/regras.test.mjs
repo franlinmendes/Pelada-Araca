@@ -143,7 +143,8 @@ test('SEC-OK03 criar grupo e virar o primeiro admin', async () => {
   const d = db('zz');
   await assertSucceeds(setDoc(doc(d, 'grupos/C'), { nome: 'Grupo C', criadoPor: 'zz', criadoEm: Date.now(), vagasPadrao: 20, localPadrao: '' }));
   await assertSucceeds(setDoc(doc(d, 'grupos/C/membros/zz'), membro('zz', 'C', { admin: true })));
-  await assertSucceeds(setDoc(doc(d, 'codigos/CODC'), { gid: 'C', nome: 'Grupo C', ts: 1 }));
+  // Código no mesmo formato do app (8 letras/números); a regra exige 6 a 12.
+  await assertSucceeds(setDoc(doc(d, 'codigos/CODIGOCC'), { gid: 'C', nome: 'Grupo C', ts: 1 }));
 });
 test('SEC-OK04 pedir entrada pelo código e listar os próprios vínculos', async () => {
   const d = db('zz');
