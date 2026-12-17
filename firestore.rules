@@ -233,7 +233,12 @@ service cloud.firestore {
     }
     // Só cadastros do modelo antigo (com o campo status); cadastros novos ficam de fora.
     match /users/{uid} {
-      allow read: if legAprovado() && 'status' in resource.data;
+      // get: só cadastros do modelo antigo. list: o app antigo lista a coleção inteira
+      // (sem filtro), e a regra de lista não consegue olhar campo a campo; por isso a
+      // lista fica aberta aos aprovados só até a migração começar e, depois, só ao
+      // admin (página de migração e backup).
+      allow get: if legAprovado() && 'status' in resource.data;
+      allow list: if legAprovado() && (legAberto() || legIsAdmin());
       allow create: if legAberto() && (legIsAdmin() || (signed() && request.auth.uid == uid && fotoOk() &&
         request.resource.data.status == 'pendente' &&
         request.resource.data.admin == false && request.resource.data.mensalista == false));

@@ -211,10 +211,13 @@ test('SEC-N24 legado: congelado depois que a migração começa; cadastros novos
   // grupos/araca ainda não existe: o app antigo funciona
   await assertSucceeds(setDoc(doc(db('velho'), 'peladas/v1/rsvps/velho'), { intent: 'dentro', ts: Date.now(), by: 'velho' }));
   await assertFails(getDoc(doc(db('velho'), 'users/jA')));  // cadastro novo (sem status) não aparece para o legado
+  await assertSucceeds(getDocs(collection(db('velho'), 'users')));  // o app antigo lista os jogadores
   await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'grupos/araca'), { nome: 'Pelada Flor do Araçá', criadoPor: 'aA', criadoEm: AGORA }));
   await assertFails(setDoc(doc(db('velho'), 'peladas/v1/rsvps/velho'), { intent: 'fora', ts: Date.now(), by: 'velho' }));
   await assertFails(updateDoc(doc(db('aA'), 'peladas/v1'), { titulo: 'x' }));
   await assertSucceeds(getDoc(doc(db('aA'), 'peladas/v1')));  // a migração ainda consegue ler
+  await assertSucceeds(getDocs(collection(db('aA'), 'users')));  // a migração e o backup ainda listam
+  await assertFails(getDocs(collection(db('velho'), 'users')));    // jogador do app antigo não lista mais
 });
 test('SEC-N25 admin não grava vínculo com uid ou gid trocado', async () => {
   await assertFails(setDoc(doc(db('aA'), "grupos/A/membros/x'y"), membro("x'y", 'A')));
