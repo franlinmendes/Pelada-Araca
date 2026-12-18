@@ -1,0 +1,10 @@
+node_modules/
+*.log
+backup-*.json
+tests/e2e/saida/
+__pycache__/
+.firebase/
+firestore-debug.log
+
+# Arquivos entregues pelo Claude (zips), fora do repositório
+Claude outputs/

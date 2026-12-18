@@ -2,112 +2,286 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ======================================================================
+    // Funções gerais
+    // ======================================================================
     function signed() { return request.auth != null; }
+    function meuEmail() { return request.auth.token.email.lower(); }
+    function agora() { return request.time.toMillis(); }
     function fotoOk() {
+      // Foto nova ou trocada: só imagem em base64 e pequena. Foto que já estava gravada não é revalidada.
       return !('foto' in request.resource.data) ||
-        (request.resource.data.foto is string && request.resource.data.foto.size() < 30000);
+        (resource != null && 'foto' in resource.data && request.resource.data.foto == resource.data.foto) ||
+        (request.resource.data.foto is string && request.resource.data.foto.size() < 30000 &&
+         request.resource.data.foto.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'));
     }
-    function isAdmin() {
-      return signed() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admin == true;
+    // E-mail gravado pelo próprio usuário: só o e-mail da conta dele (evita se passar por outra pessoa).
+    function emailNovoOk() {
+      return !('email' in request.resource.data) || request.resource.data.email == meuEmail();
+    }
+    function emailMudadoOk() {
+      return !('email' in request.resource.data.diff(resource.data).affectedKeys()) ||
+        request.resource.data.email == meuEmail();
+    }
+    // Campos de perfil que o próprio jogador pode mudar.
+    function camposPerfil() { return ['nome', 'nascimento', 'pos', 'foto', 'email', 'idade']; }
+
+    // ---------------- Grupos ----------------
+    function membroPath(gid) { return /databases/$(database)/documents/grupos/$(gid)/membros/$(request.auth.uid); }
+    function souMembro(gid) { return signed() && exists(membroPath(gid)); }
+    function aprovadoG(gid) { return souMembro(gid) && get(membroPath(gid)).data.status == 'aprovado'; }
+    function adminG(gid) { return aprovadoG(gid) && get(membroPath(gid)).data.admin == true; }
+    function grupo(gid) { return get(/databases/$(database)/documents/grupos/$(gid)).data; }
+    function pelada(gid, pid) { return get(/databases/$(database)/documents/grupos/$(gid)/peladas/$(pid)).data; }
+    // Aceitar convite por e-mail exige e-mail confirmado: sem isso, alguém poderia criar uma conta
+    // com o e-mail de outra pessoa (que ainda não usa o app) e aceitar o convite no lugar dela.
+    function convidadoPorEmail(gid) {
+      return signed() && request.auth.token.email != null && request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/grupos/$(gid)/convites/$(meuEmail()));
+    }
+    // Quem criou o grupo não pode ser rebaixado nem removido por outro admin (o grupo nunca fica sem dono).
+    function protegido(gid, uid) {
+      return uid == grupo(gid).criadoPor && request.auth.uid != uid;
     }
 
-    // Acesso: usuário novo fica 'pendente' até um admin aprovar. Sem campo 'status' = não aprovado.
-    function aprovado() {
+    // ======================================================================
+    // Perfil global do usuário (cadastro no app). Só o próprio lê e altera.
+    // Papéis (admin, mensalista, status) ficam no membro de cada grupo.
+    // ======================================================================
+    match /users/{uid} {
+      allow read: if signed() && request.auth.uid == uid;
+      allow create: if signed() && request.auth.uid == uid && fotoOk() && emailNovoOk() &&
+        request.resource.data.keys().hasOnly(['nome', 'nascimento', 'pos', 'foto', 'email', 'createdAt']);
+      allow update: if signed() && request.auth.uid == uid && fotoOk() && emailMudadoOk() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposPerfil());
+    }
+
+    // Código de convite por link: qualquer usuário logado lê UM código (nunca lista).
+    match /codigos/{codigo} {
+      allow get: if signed();
+      allow list: if false;
+      allow create: if adminG(request.resource.data.gid) && codigo.matches('^[A-Z0-9]{6,12}$') &&
+        request.resource.data.keys().hasOnly(['gid', 'nome', 'ts']);
+      allow update: if adminG(resource.data.gid) && request.resource.data.gid == resource.data.gid &&
+        request.resource.data.keys().hasOnly(['gid', 'nome', 'ts']);
+      allow delete: if adminG(resource.data.gid);
+    }
+
+    // Consultas "meus grupos" e "meus convites" (índices de grupo de coleções).
+    match /{path=**}/membros/{uid} {
+      allow read: if signed() && resource.data.uid == request.auth.uid;
+    }
+    match /{path=**}/convites/{email} {
+      allow read: if signed() && request.auth.token.email != null && resource.data.email == meuEmail();
+    }
+
+    match /grupos/{gid} {
+      allow read: if aprovadoG(gid);
+      allow create: if signed() && gid.matches('^[A-Za-z0-9_-]{1,40}$') &&
+        request.resource.data.criadoPor == request.auth.uid &&
+        request.resource.data.nome is string &&
+        request.resource.data.nome.size() >= 2 && request.resource.data.nome.size() <= 60 &&
+        request.resource.data.criadoEm is int &&
+        math.abs(request.resource.data.criadoEm - agora()) < 120000;
+      allow update: if adminG(gid) &&
+        request.resource.data.criadoPor == resource.data.criadoPor &&
+        request.resource.data.criadoEm == resource.data.criadoEm &&
+        request.resource.data.nome is string &&
+        request.resource.data.nome.size() >= 2 && request.resource.data.nome.size() <= 60;
+      allow delete: if false;
+
+      // ---------------- Membros ----------------
+      match /membros/{uid} {
+        function novo() { return request.resource.data; }
+        // uid e gid gravados no vínculo sempre batem com o caminho (o app usa esses campos).
+        function idsOk() {
+          return uid.matches('^[A-Za-z0-9_-]{1,128}$') && novo().uid == uid && (!('gid' in novo()) || novo().gid == gid);
+        }
+        function base() {
+          return request.auth.uid == uid && idsOk() && fotoOk() && emailNovoOk() &&
+            novo().admin == false && novo().mensalista == false;
+        }
+        allow read: if aprovadoG(gid) || (signed() && request.auth.uid == uid);
+
+        allow create: if
+          // 1) Quem criou o grupo vira o primeiro admin (no mesmo lote da criação, ou no primeiro minuto).
+          (signed() && request.auth.uid == uid && idsOk() &&
+           getAfter(/databases/$(database)/documents/grupos/$(gid)).data.criadoPor == request.auth.uid &&
+           agora() < getAfter(/databases/$(database)/documents/grupos/$(gid)).data.criadoEm + 60000 &&
+           novo().status == 'aprovado' && novo().admin == true && fotoOk()) ||
+          // 2) Pedido de entrada pelo link: fica pendente até um admin aprovar.
+          (signed() && base() && novo().status == 'pendente' &&
+           novo().codigo is string &&
+           exists(/databases/$(database)/documents/codigos/$(novo().codigo)) &&
+           get(/databases/$(database)/documents/codigos/$(novo().codigo)).data.gid == gid) ||
+          // 3) Aceite de convite por e-mail feito por um admin: entra aprovado.
+          (signed() && base() && novo().status == 'aprovado' && convidadoPorEmail(gid)) ||
+          // 4) Admin do grupo (cadastro feito pelo admin e migração).
+          (adminG(gid) && idsOk() && fotoOk());
+
+        allow update: if
+          // Admin: tudo, mas não tira o próprio acesso de admin (o grupo nunca fica sem admin).
+          (adminG(gid) && idsOk() && fotoOk() && !protegido(gid, uid) &&
+           (uid != request.auth.uid || (novo().admin == true && novo().status == 'aprovado'))) ||
+          // O próprio jogador: só os campos de perfil (e-mail só o da própria conta).
+          (signed() && request.auth.uid == uid && fotoOk() && emailMudadoOk() &&
+           novo().diff(resource.data).affectedKeys().hasOnly(camposPerfil().concat(['grupoNome']))) ||
+          // O próprio jogador aceitando um convite por e-mail (estava pendente ou negado).
+          (signed() && request.auth.uid == uid && convidadoPorEmail(gid) && emailMudadoOk() &&
+           novo().status == 'aprovado' && novo().admin == resource.data.admin &&
+           novo().mensalista == resource.data.mensalista &&
+           novo().diff(resource.data).affectedKeys().hasOnly(camposPerfil().concat(['status', 'grupoNome', 'codigo'])));
+
+        // Admin remove outro jogador (menos quem criou o grupo); jogador comum pode sair sozinho,
+        // mas quem foi negado não (senão apagaria a negativa e pediria de novo).
+        allow delete: if (adminG(gid) && uid != request.auth.uid && !protegido(gid, uid)) ||
+          (signed() && request.auth.uid == uid && resource.data.admin != true &&
+           resource.data.status in ['aprovado', 'pendente']);
+      }
+
+      // Convites por e-mail: o id do documento é o e-mail (minúsculo).
+      match /convites/{email} {
+        allow read: if adminG(gid) ||
+          (signed() && request.auth.token.email != null && email == meuEmail());
+        allow create, update: if adminG(gid) &&
+          email.matches('^[^\\s/<>"`]+@[^\\s/<>"`]+[.][^\\s/<>"`]+$') &&
+          request.resource.data.email == email && email == email.lower() &&
+          request.resource.data.gid == gid;
+        allow delete: if adminG(gid) ||
+          (signed() && request.auth.token.email != null && email == meuEmail());
+      }
+
+      // Nota e velocidade dos jogadores NESTE grupo: só admin.
+      match /ratings/{uid} {
+        allow read, write: if adminG(gid);
+      }
+
+      // Relatos de problemas: membros aprovados enviam; só admin lê e gerencia.
+      match /problemas/{id} {
+        allow create: if (aprovadoG(gid) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.texto is string &&
+          request.resource.data.texto.size() > 0 &&
+          request.resource.data.texto.size() <= 1000) || adminG(gid);
+        allow read, update, delete: if adminG(gid);
+      }
+
+      match /regras/{doc} {
+        allow read: if aprovadoG(gid);
+        allow write: if adminG(gid);
+      }
+
+      match /config/{doc} {
+        allow read, write: if adminG(gid);
+      }
+
+      match /peladas/{pid} {
+        allow read: if aprovadoG(gid);
+        allow write: if adminG(gid);
+
+        match /votos/{voter} {
+          allow get: if adminG(gid) || request.auth.uid == voter;
+          allow list: if adminG(gid);
+          allow create, update: if (request.auth.uid == voter && aprovadoG(gid) &&
+            pelada(gid, pid).status == 'finalizada' &&
+            agora() < pelada(gid, pid).votacaoAte &&
+            request.auth.uid in pelada(gid, pid).participantes &&
+            request.resource.data.notas.keys().hasOnly(pelada(gid, pid).participantes) &&
+            !(request.auth.uid in request.resource.data.notas.keys())) ||
+            adminG(gid);  // admin: usado só pela migração
+          allow delete: if adminG(gid);
+        }
+        match /vnotas/{vid} {
+          allow read, write: if adminG(gid);
+        }
+        match /decisoes/{uid} {
+          allow read, write: if adminG(gid);
+        }
+        match /rsvps/{uid} {
+          allow read: if aprovadoG(gid);
+          allow create, update: if adminG(gid) || (
+            request.auth.uid == uid &&
+            request.resource.data.by == uid &&
+            aprovadoG(gid) &&
+            request.resource.data.keys().hasOnly(['intent', 'ts', 'by', 'espera']) &&
+            request.resource.data.intent in ['dentro', 'fora'] &&
+            request.resource.data.ts is int &&
+            math.abs(request.resource.data.ts - agora()) < 120000 &&
+            request.resource.data.get('espera', false) ==
+              (resource != null && resource.data.get('espera', false) == true) &&
+            pelada(gid, pid).status == 'aberta');
+          allow delete: if adminG(gid);
+        }
+      }
+    }
+
+    // ======================================================================
+    // LEGADO (modelo de grupo único). Mantido só durante a transição, para o
+    // app antigo continuar funcionando e para a página de migração ler os
+    // dados. APAGAR este bloco inteiro depois que a migração for conferida.
+    // ======================================================================
+    // A migração cria grupos/araca. A partir daí o modelo antigo fica só para leitura:
+    // um app antigo ainda aberto num celular recebe erro em vez de gravar onde ninguém vê.
+    function legAberto() { return !exists(/databases/$(database)/documents/grupos/araca); }
+    function legIsAdmin() {
+      return signed() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('admin', false) == true;
+    }
+    function legAprovado() {
       return signed() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'pendente') == 'aprovado';
     }
-
-    // Perfis. Usuário comum só altera nome, idade e posição; admin altera tudo.
+    // Só cadastros do modelo antigo (com o campo status); cadastros novos ficam de fora.
     match /users/{uid} {
-      allow read: if signed() && (request.auth.uid == uid || aprovado());
-      allow create: if signed() && fotoOk() && (
-        isAdmin() ||
-        (request.auth.uid == uid &&
-         request.resource.data.status == 'pendente' &&
-         request.resource.data.admin == false &&
-         request.resource.data.mensalista == false));
-      allow update: if isAdmin() || (
-        request.auth.uid == uid &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'idade', 'nascimento', 'pos', 'foto']) &&
-        fotoOk());
-      allow delete: if isAdmin();
+      // get: só cadastros do modelo antigo. list: o app antigo lista a coleção inteira
+      // (sem filtro), e a regra de lista não consegue olhar campo a campo; por isso a
+      // lista fica aberta aos aprovados só até a migração começar e, depois, só ao
+      // admin (página de migração e backup).
+      allow get: if legAprovado() && 'status' in resource.data;
+      allow list: if legAprovado() && (legAberto() || legIsAdmin());
+      allow create: if legAberto() && (legIsAdmin() || (signed() && request.auth.uid == uid && fotoOk() &&
+        request.resource.data.status == 'pendente' &&
+        request.resource.data.admin == false && request.resource.data.mensalista == false));
+      allow update, delete: if legAberto() && legIsAdmin() && 'status' in resource.data;
     }
-
-    // Nota e velocidade: só admin enxerga e altera.
-    match /ratings/{uid} {
-      allow read, write: if isAdmin();
-    }
-
-    // Relatos de problemas: qualquer usuário logado envia; só admin lê e gerencia.
+    match /ratings/{uid} { allow read: if legIsAdmin(); allow write: if legAberto() && legIsAdmin(); }
     match /problemas/{id} {
-      allow create: if aprovado() &&
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.texto is string &&
-        request.resource.data.texto.size() > 0 &&
-        request.resource.data.texto.size() <= 1000;
-      allow read, update, delete: if isAdmin();
+      allow create: if legAberto() && legAprovado() && request.resource.data.uid == request.auth.uid;
+      allow read: if legIsAdmin();
+      allow update, delete: if legAberto() && legIsAdmin();
     }
-
-    // Regras da pelada (texto): todos aprovados leem, só admin edita.
-    match /regras/{doc} {
-      allow read: if aprovado();
-      allow write: if isAdmin();
-    }
-
-    // Contatos para notificação: só admin.
-    match /config/{doc} {
-      allow read, write: if isAdmin();
-    }
-
-    // Peladas: todos leem, só admin cria/edita.
+    match /regras/{doc} { allow read: if legAprovado(); allow write: if legAberto() && legIsAdmin(); }
+    match /config/{doc} { allow read: if legIsAdmin(); allow write: if legAberto() && legIsAdmin(); }
     match /peladas/{pid} {
-      allow read: if aprovado();
-      allow write: if isAdmin();
-
-      // Votação de notas: só participantes, só até o prazo, só em jogadores da pelada, nunca em si mesmo.
-      // Cada um lê apenas o próprio voto; admin lê todos (e só ele vê as médias).
+      allow read: if legAprovado();
+      allow write: if legAberto() && legIsAdmin();
       match /votos/{voter} {
-        allow get: if isAdmin() || request.auth.uid == voter;
-        allow list: if isAdmin();
-        allow create, update: if request.auth.uid == voter &&
+        allow get: if legIsAdmin() || request.auth.uid == voter;
+        allow list: if legIsAdmin();
+        allow delete: if legAberto() && legIsAdmin();
+        allow create, update: if legAberto() && request.auth.uid == voter &&
           get(/databases/$(database)/documents/peladas/$(pid)).data.status == 'finalizada' &&
           request.time.toMillis() < get(/databases/$(database)/documents/peladas/$(pid)).data.votacaoAte &&
           request.auth.uid in get(/databases/$(database)/documents/peladas/$(pid)).data.participantes &&
           request.resource.data.notas.keys().hasOnly(get(/databases/$(database)/documents/peladas/$(pid)).data.participantes) &&
           !(request.auth.uid in request.resource.data.notas.keys());
-        allow delete: if isAdmin();
       }
-
-      // Nota e velocidade dos visitantes desta pelada: só admin.
-      match /vnotas/{vid} {
-        allow read, write: if isAdmin();
-      }
-
-      // Decisões do admin sobre as notas propostas.
-      match /decisoes/{uid} {
-        allow read, write: if isAdmin();
-      }
-
-      // Presença: cada um muda a própria (só com a pelada aberta); admin muda a de qualquer um.
-      // O jogador só grava intent/ts/by (não pode se dar prioridade com 'pre'),
-      // o horário precisa ser o de agora (não dá para furar a fila com data antiga)
-      // e quem foi mandado para a espera pelo admin continua punido ('espera' é mantido).
+      match /vnotas/{vid} { allow read: if legIsAdmin(); allow write: if legAberto() && legIsAdmin(); }
+      match /decisoes/{uid} { allow read: if legIsAdmin(); allow write: if legAberto() && legIsAdmin(); }
       match /rsvps/{uid} {
-        allow read: if aprovado();
-        allow create, update: if isAdmin() || (
-          request.auth.uid == uid &&
-          request.resource.data.by == uid &&
-          aprovado() &&
+        allow read: if legAprovado();
+        allow create, update: if legAberto() && (legIsAdmin() || (
+          request.auth.uid == uid && request.resource.data.by == uid && legAprovado() &&
           request.resource.data.keys().hasOnly(['intent', 'ts', 'by', 'espera']) &&
           request.resource.data.intent in ['dentro', 'fora'] &&
           request.resource.data.ts is int &&
           math.abs(request.resource.data.ts - request.time.toMillis()) < 120000 &&
           request.resource.data.get('espera', false) ==
             (resource != null && resource.data.get('espera', false) == true) &&
-          get(/databases/$(database)/documents/peladas/$(pid)).data.status == 'aberta');
-        allow delete: if isAdmin();
+          get(/databases/$(database)/documents/peladas/$(pid)).data.status == 'aberta'));
+        allow delete: if legAberto() && legIsAdmin();
       }
     }
+    // ====================== FIM DO LEGADO ======================
   }
 }
