@@ -161,8 +161,14 @@ async function run(sim) {
     const reg = await F.getDoc(D("regras", "geral")), ct = await F.getDoc(D("config", "contatos"));
     log(`Lido: ${users.length} jogadores, ${ratings.length} notas, ${peladas.length} peladas, ${probs.length} relatos.`);
     // ---------- 2. Grupo e o seu vínculo de admin ----------
-    const g = await F.getDoc(D("grupos", GID));
-    if (!g.exists()) {
+    // Antes de existir, ninguém é membro do grupo e as regras recusam a leitura:
+    // tratamos a recusa como "ainda não existe". Se existisse e você não fosse admin,
+    // a gravação abaixo seria recusada do mesmo jeito (as regras não deixam sobrescrever).
+    const g = await F.getDoc(D("grupos", GID)).catch((e) => {
+      if (e && e.code === "permission-denied") return null;
+      throw e;
+    });
+    if (!g || !g.exists()) {
       log("Criando o grupo " + NOME + "...");
       if (!sim) {
         // Grupo e o seu vínculo de admin no mesmo lote: ou os dois são gravados, ou nenhum.
